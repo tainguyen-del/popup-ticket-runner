@@ -46,6 +46,10 @@ jobs:
           body: |
             ## Popup Ticket Runner v${{ steps.pkg.outputs.version }}
             - Commit: `${{ github.sha }}`
+            - **Để Gemini Vision quyết định số lượng ảnh popup theo ngữ cảnh ticket & nội dung ảnh (Ticket #1612977):**
+              - Nâng cấp `isMultiPoster` thành nullable (`['boolean', 'null']`) trong [`semantic-ticket.js`](src/semantic-ticket.js): chỉ ép `false` khi ticket thực sự giới hạn 1 ảnh (comment sau thay ảnh, yêu cầu chỉnh/resize `1x1` hoặc nêu đích danh 1 poster); với câu trung tính như `"Nhờ team popup poster giúp khách"`, Gemini Vision trực tiếp kiểm tra tất cả ảnh đính kèm và chọn đủ mọi poster khuyến mãi khác nhau.
+              - Bổ sung `resolveFinalMultiVisionIndexes` trong [`run.js`](src/run.js) để giữ trọn bộ ảnh hợp lệ do Gemini Vision chọn (`[1, 2]`), không còn cắt nhầm chỉ lấy ảnh cuối khi AE quên ghi số lượng trong note, đồng thời vẫn giữ rút gọn về 1 ảnh cho flow thay thế comment (#1609697) và resize `1x1` (#1607802).
+              - Thêm case mẫu `case-unnumbered-multi-posters` vào [`data/knowledge-base.json`](data/knowledge-base.json).
             - **Loại bỏ rò rỉ dữ liệu rác regex & sửa lỗi `exp: không có` (Ticket #1611044):**
               - Tước bỏ khung soạn thảo UI CRM thừa (`Show task` / `Show Jira issues` / `Upload` / `Send note`) khỏi nội dung gửi tới parser và Gemini (`stripCrmComposerChrome` trong [`ticket-parser.js`](src/ticket-parser.js) & [`semantic-ticket.js`](src/semantic-ticket.js)).
               - Chặn rò rỉ chuỗi rác `expiry` / `start` / `scheduleError` của regex sau khi Gemini đã phân tích thành công: khi Gemini trả `endDate: null` hoặc nhận diện các cụm không có hạn (`exp: không có`, `ko có`, `chưa có`, `none`, `N/A`, `TBD`), [`mergeSemanticTicket`](src/semantic-ticket.js) tự động dọn sạch field regex chưa parse và chuyển sang `isIndefinite: true` (`NO_EXPIRY_EVIDENCE_PATTERN`).

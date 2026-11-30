@@ -121,5 +121,17 @@
       "isIndefinite": true,
       "popupPosition": null
     }
+  },
+  {
+    "id": "case-unnumbered-multi-posters",
+    "title": "Đính kèm nhiều poster khuyến mãi khác nhau (không ghi số lượng -> giữ đủ để Gemini Vision quyết định)",
+    "ticketSample": "ID#14320 - Take Care – [web] – [popup poster]\nHi Team,\nNhờ team popup poster giúp khách\nThanks team",
+    "explanation": "Tiếng Việt thường dùng danh từ 'popup poster' không kèm số lượng dù đính kèm nhiều ảnh. Nếu không có comment thay ảnh sau hay yêu cầu chỉnh size, để isMultiPoster=null để Gemini Vision kiểm tra ảnh và chọn tất cả poster khuyến mãi khác nhau.",
+    "expected": {
+      "siteId": "14320",
+      "operation": "create",
+      "expiry": null,
+      "popupPosition": null
+    }
   }
 ]

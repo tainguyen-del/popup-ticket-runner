@@ -246,6 +246,31 @@ function shouldUseTicketVision(popupAction, attachmentCount) {
     && Number(attachmentCount) > 0;
 }
 
+/**
+ * Resolve final multi-image popup attachment indices from Gemini Vision and explicit single-poster overrides.
+ */
+function resolveFinalMultiVisionIndexes({
+  visionIndices = [],
+  isMultiPoster = null,
+  validTextSelection = null,
+  isReuploadOrResize = false
+} = {}) {
+  const unique = [...new Set((Array.isArray(visionIndices) ? visionIndices : []).filter((i) => Number.isInteger(i) && i > 0))];
+  if (unique.length <= 1) return unique;
+  if (isMultiPoster === true) return unique;
+  if (isMultiPoster === false) {
+    if (validTextSelection && unique.includes(validTextSelection)) {
+      return [validTextSelection];
+    }
+    if (isReuploadOrResize) {
+      return [Math.max(...unique)];
+    }
+  } else if (isReuploadOrResize) {
+    return [Math.max(...unique)];
+  }
+  return unique;
+}
+
 function attachmentReport(attachment) {
   return {
     filename: attachment.filename,
@@ -3727,19 +3752,21 @@ async function main() {
                 throw error;
               }
             }
-            const multiIntent = typeof plan.ticket.isMultiPoster === 'boolean'
-              ? plan.ticket.isMultiPoster
-              : hasMultiPosterIntent(activeTicketRequestText(body));
-            if (!multiIntent && validTextSelection && visionResolution.selection.indices.includes(validTextSelection)) {
-              progress('attachment-selection-refined', `Ticket chỉ yêu cầu 1 popup; ưu tiên poster #${validTextSelection} từ ngữ cảnh/comment`);
-              plan.ticket.popupAttachmentIndexes = [validTextSelection];
-            } else if (!multiIntent && visionResolution.selection.indices.length > 1) {
-              const latestIndex = Math.max(...visionResolution.selection.indices);
-              progress('attachment-selection-refined', `Ticket không yêu cầu nhiều popup; ưu tiên ảnh đính kèm mới nhất #${latestIndex}`);
-              plan.ticket.popupAttachmentIndexes = [latestIndex];
-            } else {
-              plan.ticket.popupAttachmentIndexes = visionResolution.selection.indices;
+            const isResizeFlow = plan.ticket.isReuploadOrResize === true
+              || hasSizeOrReuploadInstruction(activeTicketRequestText(body));
+            const finalVisionIndexes = resolveFinalMultiVisionIndexes({
+              visionIndices: visionResolution.selection.indices,
+              isMultiPoster: plan.ticket.isMultiPoster,
+              validTextSelection,
+              isReuploadOrResize: isResizeFlow
+            });
+            if (finalVisionIndexes.length === 1 && visionResolution.selection.indices.length > 1) {
+              const reasonLabel = validTextSelection === finalVisionIndexes[0]
+                ? `Ticket chỉ chọn 1 popup; ưu tiên poster #${finalVisionIndexes[0]} từ ngữ cảnh/comment`
+                : `Ticket yêu cầu sửa/resize ảnh; ưu tiên ảnh đính kèm mới nhất #${finalVisionIndexes[0]}`;
+              progress('attachment-selection-refined', reasonLabel);
             }
+            plan.ticket.popupAttachmentIndexes = finalVisionIndexes;
             plan.ticket.popupAttachmentSelection = 'gemini-vision-set';
             visionPosterSchedules = (visionResolution.selection.posterSchedules || [])
               .filter((schedule) => plan.ticket.popupAttachmentIndexes.includes(schedule.attachmentIndex));
@@ -4833,6 +4860,7 @@ module.exports = {
   cleanupExpiredPopupsInDrawer,
   removeExpiredPopupsForTicket,
   applyArtworkSchedulePrecedence,
+  resolveFinalMultiVisionIndexes,
   shouldUseTicketVision,
   buildPopupEntries,
   buildPopupEntriesForTickets,

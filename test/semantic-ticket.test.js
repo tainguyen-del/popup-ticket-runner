@@ -19,7 +19,10 @@ const {
   resolveVisualDuplicateConfirmation,
   resolvePopupOrderVision
 } = require('../src/semantic-ticket');
-const { applyArtworkSchedulePrecedence } = require('../src/run');
+const {
+  applyArtworkSchedulePrecedence,
+  resolveFinalMultiVisionIndexes
+} = require('../src/run');
 
 const baseTicket = {
   siteId: '16266',
@@ -1361,5 +1364,67 @@ test('Gemini cleans dirty deterministic expiry/scheduleError leftovers (#1611044
     warnings: []
   }, monthText);
   assert.equal(mergedMonth.ticket.expiryDate, '2026-12-31');
+});
+
+test('Gemini Vision poster set is preserved for distinct unnumbered posters (#1612977) while collapsing replacement/resize flows', () => {
+  // Ticket #1612977: "Nhờ team popup poster giúp khách" with 2 distinct promo posters -> keep both [1, 2]!
+  assert.deepEqual(
+    resolveFinalMultiVisionIndexes({
+      visionIndices: [1, 2],
+      isMultiPoster: null,
+      validTextSelection: null,
+      isReuploadOrResize: false
+    }),
+    [1, 2]
+  );
+  // Even if text-only Gemini defaulted isMultiPoster to false on unnumbered phrasing, without replacement/resize evidence Vision wins.
+  assert.deepEqual(
+    resolveFinalMultiVisionIndexes({
+      visionIndices: [1, 2],
+      isMultiPoster: false,
+      validTextSelection: null,
+      isReuploadOrResize: false
+    }),
+    [1, 2]
+  );
+
+  // Explicit comment replacement (e.g. "thay bằng poster này" selecting #2) still narrows cleanly to [2]
+  assert.deepEqual(
+    resolveFinalMultiVisionIndexes({
+      visionIndices: [1, 2],
+      isMultiPoster: false,
+      validTextSelection: 2,
+      isReuploadOrResize: false
+    }),
+    [2]
+  );
+
+  // Resize/re-upload ticket (#1607802 "đúng size 1x1") narrows cleanly to latest [2]
+  assert.deepEqual(
+    resolveFinalMultiVisionIndexes({
+      visionIndices: [1, 2],
+      isMultiPoster: false,
+      validTextSelection: null,
+      isReuploadOrResize: true
+    }),
+    [2]
+  );
+
+  // Explicit multi-poster retains both even if text referenced #1
+  assert.deepEqual(
+    resolveFinalMultiVisionIndexes({
+      visionIndices: [1, 2],
+      isMultiPoster: true,
+      validTextSelection: 1,
+      isReuploadOrResize: false
+    }),
+    [1, 2]
+  );
+
+  // Schema & prompts reflect context-aware multi-poster decisions
+  const schema = geminiResponseSchema(SEMANTIC_SCHEMA);
+  assert.equal(schema.properties.isMultiPoster.type, 'boolean');
+  assert.equal(schema.properties.isMultiPoster.nullable, true);
+  assert.match(multiVisionPrompt('Nhờ team popup poster giúp khách', []), /MULTIPLE DISTINCT POSTERS IN ONE REQUEST/);
 });
 
