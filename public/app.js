@@ -271,9 +271,13 @@ function renderGemini(status) {
   geminiSave.textContent = configured ? 'Thay API key' : 'Lưu mã hóa';
   geminiInput.placeholder = configured ? 'Dán key mới nếu cần thay đổi' : 'Dán API key để cấu hình máy này';
   if (configured) {
-    setGeminiMessage(status.source === 'environment'
-      ? 'Gemini đang dùng key từ biến môi trường. Key không được gửi về giao diện.'
-      : 'Gemini đã sẵn sàng. API key được mã hóa riêng cho tài khoản Windows trên máy này.');
+    if (status.source === 'secure-storage') {
+      setGeminiMessage('Gemini đã sẵn sàng. API key riêng đã được mã hóa trên máy này (ưu tiên hơn key mặc định).');
+    } else if (status.source === 'environment') {
+      setGeminiMessage('Gemini đang dùng key từ biến môi trường. Bạn vẫn có thể dán key mới ở trên để ghi đè riêng trên máy này.');
+    } else {
+      setGeminiMessage('Gemini đã sẵn sàng với API key dùng chung tích hợp sẵn. Chỉ cần thay khi key dùng chung hết hạn.');
+    }
   } else if (!canSave) {
     setGeminiMessage('Bản chạy local cần biến môi trường GEMINI_API_KEY. Bản portable có thể lưu key bằng kho mã hóa Windows.', true);
   } else {

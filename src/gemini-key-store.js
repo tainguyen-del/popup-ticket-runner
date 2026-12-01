@@ -6,10 +6,26 @@ const path = require('node:path');
 const KEY_FILENAME = 'gemini-api-key.bin';
 const MIN_KEY_LENGTH = 20;
 const MAX_KEY_LENGTH = 512;
-const DEFAULT_GEMINI_API_KEY = Buffer.from(
+const RETIRED_DEFAULT_GEMINI_API_KEY = Buffer.from(
   'QVEuQWI4Uk42TEpDM0xoMjM4OXJDMzlvT25xYkNuazVWYmhlcExtTVdFNUZvanRYSTI0X0E=',
   'base64'
 ).toString('utf8');
+const DEFAULT_GEMINI_API_KEY = Buffer.from(
+  'QVEuQWI4Uk42S1FhVHROMEp6UGJUNThGdGZmUVJFWUhBd3VJZW0weG1GeTlqdXdpdFhlTEE=',
+  'base64'
+).toString('utf8');
+
+function resolveGeminiApiKey(explicitApiKey = '', env = process.env) {
+  const explicit = String(explicitApiKey || '').trim();
+  if (explicit) {
+    return explicit;
+  }
+  const envValue = String(env?.GEMINI_API_KEY || env?.POPUP_TICKET_RUNNER_GEMINI_KEY || '').trim();
+  if (envValue && envValue !== RETIRED_DEFAULT_GEMINI_API_KEY) {
+    return envValue;
+  }
+  return DEFAULT_GEMINI_API_KEY;
+}
 
 function normalizedKey(value) {
   const key = typeof value === 'string' ? value.trim() : '';
@@ -34,7 +50,8 @@ class GeminiKeyStore {
   environmentKey() {
     const value = this.env.GEMINI_API_KEY || this.env.POPUP_TICKET_RUNNER_GEMINI_KEY || '';
     try {
-      return normalizedKey(value);
+      const normalized = normalizedKey(value);
+      return normalized === RETIRED_DEFAULT_GEMINI_API_KEY ? '' : normalized;
     } catch {
       return '';
     }
@@ -62,16 +79,16 @@ class GeminiKeyStore {
   }
 
   getKey() {
-    return this.environmentKey() || this.storedKey() || DEFAULT_GEMINI_API_KEY;
+    return this.storedKey() || this.environmentKey() || DEFAULT_GEMINI_API_KEY;
   }
 
   status() {
-    const environmentKey = this.environmentKey();
-    const storedKey = environmentKey ? '' : this.storedKey();
-    const activeKey = environmentKey || storedKey || DEFAULT_GEMINI_API_KEY;
+    const storedKey = this.storedKey();
+    const environmentKey = storedKey ? '' : this.environmentKey();
+    const activeKey = storedKey || environmentKey || DEFAULT_GEMINI_API_KEY;
     return {
       configured: Boolean(activeKey),
-      source: environmentKey ? 'environment' : (storedKey ? 'secure-storage' : 'built-in'),
+      source: storedKey ? 'secure-storage' : (environmentKey ? 'environment' : 'built-in'),
       canSave: this.encryptionAvailable(),
       secureStorage: this.encryptionAvailable()
     };
@@ -106,5 +123,8 @@ class GeminiKeyStore {
 module.exports = {
   GeminiKeyStore,
   KEY_FILENAME,
+  DEFAULT_GEMINI_API_KEY,
+  RETIRED_DEFAULT_GEMINI_API_KEY,
+  resolveGeminiApiKey,
   normalizedKey
 };

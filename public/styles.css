@@ -326,8 +326,20 @@ button:disabled {
     background: #ffe5ea;
 }
 
-.gemini-card input[type="password"] {
+.gemini-card input[type="password"]::placeholder {
+    font-family: inherit;
+    color: #5f6f86;
+    opacity: 1;
+}
+
+.gemini-card input[type="password"]:not(:placeholder-shown) {
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.gemini-card input:disabled {
+    background: #f1f5f8;
+    color: #718198;
+    cursor: not-allowed;
 }
 
 .login-actions {

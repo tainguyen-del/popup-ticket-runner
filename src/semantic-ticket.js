@@ -8,6 +8,7 @@ const {
   POPUP_OPEN_DELAY_SECONDS
 } = require('./ticket-parser');
 const { formatCasesForPrompt } = require('./case-knowledge');
+const { resolveGeminiApiKey } = require('./gemini-key-store');
 
 // Gemini is the primary semantic reader and decision maker for CRM ticket notes.
 // It never receives browser cookies, credentials, or CMS data; it receives active
@@ -21,10 +22,6 @@ const { formatCasesForPrompt } = require('./case-knowledge');
 // configuration, which silently left ticket semantics unavailable.
 // Users can still override it with GEMINI_MODEL without changing source.
 const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
-const DEFAULT_GEMINI_API_KEY = Buffer.from(
-  'QVEuQWI4Uk42TEpDM0xoMjM4OXJDMzlvT25xYkNuazVWYmhlcExtTVdFNUZvanRYSTI0X0E=',
-  'base64'
-).toString('utf8');
 // Vision requests use a documented multimodal Gemini model independently of
 // the existing text-only model setting. It can be overridden for an account
 // that has a different model allow-list.
@@ -764,7 +761,11 @@ async function requestGeminiJson({
       if (!response.ok) {
         const errorDetail = payload?.error?.message ? ` (${payload.error.message})` : '';
         const error = new Error(`${requestLabel} failed (HTTP ${response.status})${errorDetail}.`);
-        if (payload?.error?.details?.some((d) => d.reason === 'API_KEY_INVALID') || payload?.error?.message?.includes('API key not valid')) {
+        if (
+          response.status === 401
+          || payload?.error?.details?.some((d) => ['API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED'].includes(d.reason))
+          || /API key not valid|service account is deleted or disabled/i.test(payload?.error?.message || '')
+        ) {
           error.code = 'gemini-key-invalid';
         } else if (response.status === 400 && /unable to process input image/i.test(payload?.error?.message || '')) {
           error.code = 'gemini-invalid-image';
@@ -796,7 +797,7 @@ async function requestGeminiJson({
 }
 
 async function requestGeminiTicketJson(ticketText, {
-  apiKey = process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY,
+  apiKey = resolveGeminiApiKey(),
   model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
   attachmentCandidates = [],
   fetchImpl = globalThis.fetch,
@@ -835,7 +836,7 @@ async function requestGeminiTicketJson(ticketText, {
 }
 
 async function requestGeminiVisionJson(ticketText, visionCandidates, {
-  apiKey = process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY,
+  apiKey = resolveGeminiApiKey(),
   model = process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL,
   fetchImpl = globalThis.fetch,
   retryDelayMs = GEMINI_RETRY_DELAY_MS
@@ -883,7 +884,7 @@ async function requestGeminiVisionJson(ticketText, visionCandidates, {
 }
 
 async function requestGeminiPopupVisionSetJson(ticketText, visionCandidates, {
-  apiKey = process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY,
+  apiKey = resolveGeminiApiKey(),
   model = process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL,
   fetchImpl = globalThis.fetch,
   retryDelayMs = GEMINI_RETRY_DELAY_MS
@@ -931,7 +932,7 @@ async function requestGeminiPopupVisionSetJson(ticketText, visionCandidates, {
 }
 
 async function requestGeminiRemovalVisionJson(ticketText, referenceImage, popupCandidates, {
-  apiKey = process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY,
+  apiKey = resolveGeminiApiKey(),
   model = process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL,
   fetchImpl = globalThis.fetch,
   retryDelayMs = GEMINI_RETRY_DELAY_MS
@@ -994,7 +995,7 @@ function visualDuplicatePrompt(ticketImage, cmsImage) {
 }
 
 async function requestGeminiVisualDuplicateJson(ticketImage, cmsImage, {
-  apiKey = process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY,
+  apiKey = resolveGeminiApiKey(),
   model = process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL,
   fetchImpl = globalThis.fetch,
   retryDelayMs = GEMINI_RETRY_DELAY_MS
@@ -1350,7 +1351,7 @@ function geminiUnavailableWarning(error, defaultMessage, keyMissingMessage, keyI
 
 async function resolveTicketSemantics(baseTicket, ticketText, options = {}) {
   const primaryModel = options.model || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
-  const key = options.apiKey || process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY;
+  const key = resolveGeminiApiKey(options.apiKey);
   if (!key) return { ticket: baseTicket, audit: semanticAudit(primaryModel, 'disabled') };
   const models = options.model ? [options.model] : geminiCandidateModels(primaryModel);
   const attempt = await runGeminiModelsWithFallback(models, primaryModel, async (model) => {
@@ -1367,7 +1368,7 @@ async function resolveTicketSemantics(baseTicket, ticketText, options = {}) {
     attempt.error,
     'Gemini semantic fallback was unavailable; deterministic parsing was used.',
     'Gemini key is unavailable.',
-    'Gemini API key không hợp lệ hoặc đã hết hạn (Google báo: API key not valid). Hãy cấu hình API key mới.'
+    'Gemini API key không hợp lệ, đã hết hạn hoặc bị vô hiệu hóa. Hãy cấu hình API key mới.'
   ));
   return { ticket: baseTicket, audit };
 }
@@ -1454,7 +1455,7 @@ function removalVisionSelectionFromResponse(value, popupCandidates) {
 
 async function resolveTicketVision(ticketText, visionCandidates, options = {}) {
   const primaryModel = options.model || process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL;
-  const key = options.apiKey || process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY;
+  const key = resolveGeminiApiKey(options.apiKey);
   if (!key) return { selection: null, audit: visionAudit(primaryModel, 'disabled') };
   const models = options.model ? [options.model] : geminiCandidateModels(primaryModel);
   const attempt = await runGeminiModelsWithFallback(models, primaryModel, async (model) => {
@@ -1488,7 +1489,7 @@ async function resolveTicketVision(ticketText, visionCandidates, options = {}) {
         attempt.error,
         'Gemini Vision was unavailable; text-based attachment selection was used.',
         'Gemini Vision key is unavailable.',
-        'Gemini Vision API key không hợp lệ hoặc đã hết hạn (Google báo: API key not valid). Hãy cấu hình API key mới.'
+        'Gemini Vision API key không hợp lệ, đã hết hạn hoặc bị vô hiệu hóa. Hãy cấu hình API key mới.'
       )]
     })
   };
@@ -1496,7 +1497,7 @@ async function resolveTicketVision(ticketText, visionCandidates, options = {}) {
 
 async function resolveTicketPopupVisionSet(ticketText, visionCandidates, options = {}) {
   const primaryModel = options.model || process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL;
-  const key = options.apiKey || process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY;
+  const key = resolveGeminiApiKey(options.apiKey);
   if (!key) return { selection: null, audit: visionAudit(primaryModel, 'disabled') };
   const models = options.model ? [options.model] : geminiCandidateModels(primaryModel);
   const attempt = await runGeminiModelsWithFallback(models, primaryModel, async (model) => {
@@ -1530,7 +1531,7 @@ async function resolveTicketPopupVisionSet(ticketText, visionCandidates, options
         attempt.error,
         'Gemini Vision was unavailable; no multi-poster CMS change was made.',
         'Gemini Vision key is unavailable.',
-        'Gemini Vision API key không hợp lệ hoặc đã hết hạn (Google báo: API key not valid). Hãy cấu hình API key mới.'
+        'Gemini Vision API key không hợp lệ, đã hết hạn hoặc bị vô hiệu hóa. Hãy cấu hình API key mới.'
       )]
     })
   };
@@ -1538,7 +1539,7 @@ async function resolveTicketPopupVisionSet(ticketText, visionCandidates, options
 
 async function resolveTicketPopupRemovalVision(ticketText, referenceImage, popupCandidates, options = {}) {
   const primaryModel = options.model || process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL;
-  const key = options.apiKey || process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY;
+  const key = resolveGeminiApiKey(options.apiKey);
   if (!key) return { selection: null, audit: visionAudit(primaryModel, 'disabled') };
   const models = options.model ? [options.model] : geminiCandidateModels(primaryModel);
   const attempt = await runGeminiModelsWithFallback(models, primaryModel, async (model) => {
@@ -1577,7 +1578,7 @@ async function resolveTicketPopupRemovalVision(ticketText, referenceImage, popup
         attempt.error,
         'Gemini Vision error',
         'Gemini Vision key is unavailable.',
-        'Gemini Vision API key không hợp lệ hoặc đã hết hạn (Google báo: API key not valid). Hãy cấu hình API key mới.'
+        'Gemini Vision API key không hợp lệ, đã hết hạn hoặc bị vô hiệu hóa. Hãy cấu hình API key mới.'
       )]
     })
   };
@@ -1585,7 +1586,7 @@ async function resolveTicketPopupRemovalVision(ticketText, referenceImage, popup
 
 async function resolveVisualDuplicateConfirmation(ticketImage, cmsImage, options = {}) {
   const primaryModel = options.model || process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL;
-  const key = options.apiKey || process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY;
+  const key = resolveGeminiApiKey(options.apiKey);
   if (!key) return { confirmed: null, rationale: null, audit: visionAudit(primaryModel, 'disabled') };
   const models = options.model ? [options.model] : geminiCandidateModels(primaryModel);
   const attempt = await runGeminiModelsWithFallback(models, primaryModel, async (model) => {
@@ -1659,7 +1660,7 @@ async function resolvePopupOrderVision(orderLabels, entryCandidates, options = {
     return { orderedIndices: null, audit: visionAudit(options.model || DEFAULT_GEMINI_VISION_MODEL, 'skipped') };
   }
   const primaryModel = options.model || process.env.GEMINI_VISION_MODEL || DEFAULT_GEMINI_VISION_MODEL;
-  const key = options.apiKey || process.env.GEMINI_API_KEY || process.env.POPUP_TICKET_RUNNER_GEMINI_KEY || DEFAULT_GEMINI_API_KEY;
+  const key = resolveGeminiApiKey(options.apiKey);
   if (!key) return { orderedIndices: null, audit: visionAudit(primaryModel, 'disabled') };
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   if (typeof fetchImpl !== 'function') return { orderedIndices: null, audit: visionAudit(primaryModel, 'unavailable') };

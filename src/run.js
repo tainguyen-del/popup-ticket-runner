@@ -3706,7 +3706,7 @@ async function main() {
               const isNetworkError = /(?:fetch failed|network(?:\s+error)?|econn(?:reset|refused)|eai_again|enotfound|socket hang up|timed?\s*out|abort)/i.test(String(detail || ''));
               const message = isKeyError
                 ? (audit.errorCode === 'gemini-key-invalid'
-                  ? 'Gemini Vision API key không hợp lệ hoặc đã hết hạn (Google báo: API key not valid). Hãy cấu hình API key mới.'
+                  ? 'Gemini Vision API key không hợp lệ, đã hết hạn hoặc bị vô hiệu hóa. Hãy cấu hình API key mới.'
                   : 'Gemini Vision API key is not configured on this computer. Configure Gemini in the app before running a multi-poster ticket. No CMS change was attempted.')
                 : audit.status === 'unavailable'
                   ? (isNetworkError || !detail

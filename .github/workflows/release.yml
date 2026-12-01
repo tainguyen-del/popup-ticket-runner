@@ -46,6 +46,10 @@ jobs:
           body: |
             ## Popup Ticket Runner v${{ steps.pkg.outputs.version }}
             - Commit: `${{ github.sha }}`
+            - **Cập nhật Gemini API key mặc định dùng chung & sửa cơ chế ưu tiên / báo lỗi key (Ticket #1608660):**
+              - Cập nhật `DEFAULT_GEMINI_API_KEY` sang key Gemini mới trong [`gemini-key-store.js`](src/gemini-key-store.js) để mọi máy dùng chung ngay mà không cần cấu hình lại, đồng thời tự động bỏ qua key mặc định cũ đã bị vô hiệu hóa (`RETIRED_DEFAULT_GEMINI_API_KEY`) nếu còn tồn tại trong biến môi trường Windows `GEMINI_API_KEY`.
+              - Đảo ưu tiên trong `GeminiKeyStore` (`storedKey` -> `environmentKey` -> `DEFAULT_GEMINI_API_KEY`) để người dùng bấm **Thay API key** trên UI luôn ghi đè được biến môi trường; cải thiện độ rõ của placeholder ô nhập key và thông báo nguồn key trong [`app.js`](public/app.js) & [`styles.css`](public/styles.css).
+              - Bổ sung phân loại HTTP `401` / thông báo `"service account is deleted or disabled"` thành `gemini-key-invalid` trong [`semantic-ticket.js`](src/semantic-ticket.js) và [`run.js`](src/run.js).
             - **Để Gemini Vision quyết định số lượng ảnh popup theo ngữ cảnh ticket & nội dung ảnh (Ticket #1612977):**
               - Nâng cấp `isMultiPoster` thành nullable (`['boolean', 'null']`) trong [`semantic-ticket.js`](src/semantic-ticket.js): chỉ ép `false` khi ticket thực sự giới hạn 1 ảnh (comment sau thay ảnh, yêu cầu chỉnh/resize `1x1` hoặc nêu đích danh 1 poster); với câu trung tính như `"Nhờ team popup poster giúp khách"`, Gemini Vision trực tiếp kiểm tra tất cả ảnh đính kèm và chọn đủ mọi poster khuyến mãi khác nhau.
               - Bổ sung `resolveFinalMultiVisionIndexes` trong [`run.js`](src/run.js) để giữ trọn bộ ảnh hợp lệ do Gemini Vision chọn (`[1, 2]`), không còn cắt nhầm chỉ lấy ảnh cuối khi AE quên ghi số lượng trong note, đồng thời vẫn giữ rút gọn về 1 ảnh cho flow thay thế comment (#1609697) và resize `1x1` (#1607802).

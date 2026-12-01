@@ -23,6 +23,10 @@ const {
   applyArtworkSchedulePrecedence,
   resolveFinalMultiVisionIndexes
 } = require('../src/run');
+const {
+  DEFAULT_GEMINI_API_KEY,
+  RETIRED_DEFAULT_GEMINI_API_KEY
+} = require('../src/gemini-key-store');
 
 const baseTicket = {
   siteId: '16266',
@@ -1426,5 +1430,90 @@ test('Gemini Vision poster set is preserved for distinct unnumbered posters (#16
   assert.equal(schema.properties.isMultiPoster.type, 'boolean');
   assert.equal(schema.properties.isMultiPoster.nullable, true);
   assert.match(multiVisionPrompt('Nhờ team popup poster giúp khách', []), /MULTIPLE DISTINCT POSTERS IN ONE REQUEST/);
+});
+
+test('resolveTicketSemantics classifies HTTP 401 disabled service account as gemini-key-invalid without model fallback', async () => {
+  let calls = 0;
+  const result = await resolveTicketSemantics(baseTicket, 'ID#16266 - Website Support\nPopup poster', {
+    apiKey: 'revoked-key-for-test',
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      calls += 1;
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({
+          error: {
+            code: 401,
+            message: 'The bound service account is deleted or disabled. The service account bound to the API key must be active.',
+            status: 'UNAUTHENTICATED'
+          }
+        })
+      };
+    }
+  });
+
+  assert.equal(calls, 1);
+  assert.equal(result.audit.status, 'unavailable');
+  assert.equal(result.audit.errorCode, 'gemini-key-invalid');
+  assert.match(result.audit.warnings[0], /vô hiệu hóa/);
+});
+
+test('resolveTicketSemantics ignores retired built-in key in process.env when resolving default key', async (t) => {
+  const prevPrimary = process.env.GEMINI_API_KEY;
+  const prevSecondary = process.env.POPUP_TICKET_RUNNER_GEMINI_KEY;
+  t.after(() => {
+    if (prevPrimary === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevPrimary;
+    if (prevSecondary === undefined) delete process.env.POPUP_TICKET_RUNNER_GEMINI_KEY;
+    else process.env.POPUP_TICKET_RUNNER_GEMINI_KEY = prevSecondary;
+  });
+
+  process.env.GEMINI_API_KEY = RETIRED_DEFAULT_GEMINI_API_KEY;
+  delete process.env.POPUP_TICKET_RUNNER_GEMINI_KEY;
+
+  let seenApiKey = null;
+  const result = await resolveTicketSemantics(
+    baseTicket,
+    'ID#16266 - Website Support\nNhờ team popup poster until 12/31/2026',
+    {
+      retryDelayMs: 0,
+      fetchImpl: async (_url, init) => {
+        seenApiKey = init?.headers?.['x-goog-api-key'] || null;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{
+              content: {
+                parts: [{
+                  text: JSON.stringify({
+                    siteId: '16266',
+                    popupRequested: true,
+                    operation: 'create',
+                    startDate: null,
+                    endDate: '2026-12-31',
+                    confidence: 0.94,
+                    evidence: {
+                      siteId: 'ID#16266 - Website Support',
+                      operation: 'popup poster',
+                      startDate: null,
+                      endDate: 'until 12/31/2026'
+                    },
+                    warnings: []
+                  })
+                }]
+              }
+            }]
+          })
+        };
+      }
+    }
+  );
+
+  assert.equal(seenApiKey, DEFAULT_GEMINI_API_KEY);
+  assert.notEqual(seenApiKey, RETIRED_DEFAULT_GEMINI_API_KEY);
+  assert.equal(result.audit.status, 'enriched');
+  assert.equal(result.ticket.expiryDate, '2026-12-31');
 });
 
