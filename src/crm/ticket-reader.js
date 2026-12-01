@@ -133,9 +133,49 @@ function allAttachmentsDownloadButton(root) {
   return root.locator('button[title="Download all attachments"]').first();
 }
 
+async function expandCollapsedTicketSections(page, root) {
+  if (!root || typeof root.evaluate !== 'function') return 0;
+  const clicked = await root.evaluate((panel) => {
+    let count = 0;
+    const elements = panel.querySelectorAll('button, a, [role="button"], span, div');
+    for (const el of elements) {
+      if (!el || el.getAttribute('data-popup-ticket-runner-expanded') === 'true') continue;
+      if (el.tagName === 'A') {
+        const href = String(el.getAttribute('href') || '').trim();
+        if (href && href !== '#' && !href.startsWith('javascript:')) continue;
+      }
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+      const rect = el.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+      const text = String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text.length > 40) continue;
+      const isReadMore = /^(?:Read more|Xem thêm)(?:\s*\.\.\.)?$/i.test(text);
+      const isShowTasks = /^Show tasks?\s*\(\s*[1-9]\d*\s*\)$/i.test(text);
+      if (!isReadMore && !isShowTasks) continue;
+      // Only click leaf or explicitly interactive elements so outer comment containers are skipped.
+      const interactive = el.tagName === 'BUTTON'
+        || el.tagName === 'A'
+        || el.getAttribute('role') === 'button'
+        || style.cursor === 'pointer'
+        || el.children.length === 0;
+      if (!interactive) continue;
+      el.setAttribute('data-popup-ticket-runner-expanded', 'true');
+      el.click();
+      count += 1;
+    }
+    return count;
+  }).catch(() => 0);
+  if (clicked > 0 && typeof page?.waitForTimeout === 'function') {
+    await page.waitForTimeout(300);
+  }
+  return clicked;
+}
+
 async function revealTicketAttachmentArea(page, root) {
   // First touch the top of the panel so top attachments stay decoded, then
-  // reveal Conversations and scroll down so comment attachments load as well.
+  // expand collapsed Read more / Show task sections and scroll down so
+  // comment/task attachments load as well.
   await root.evaluate((panel) => {
     const nodes = [panel, ...panel.querySelectorAll('*')];
     for (const node of nodes) {
@@ -143,6 +183,7 @@ async function revealTicketAttachmentArea(page, root) {
     }
   }).catch(() => {});
   await page.waitForTimeout(80);
+  await expandCollapsedTicketSections(page, root);
   await root.evaluate((panel) => {
     const nodes = [panel, ...panel.querySelectorAll('*')];
     for (const node of nodes) {
@@ -155,8 +196,17 @@ async function revealTicketAttachmentArea(page, root) {
     true
   );
   const expanded = conversation ? await conversation.getAttribute('aria-expanded').catch(() => null) : null;
+  const hasPopup = conversation ? await conversation.getAttribute('aria-haspopup').catch(() => null) : null;
   const alreadyRevealed = conversation ? await conversation.getAttribute('data-popup-ticket-runner-revealed').catch(() => null) : null;
-  if (conversation && expanded !== 'true' && alreadyRevealed !== 'true') {
+  const commentsAlreadyVisible = await root.evaluate((panel) => {
+    const text = String(panel?.innerText || '');
+    return /\bConversations?\b[\s\S]*\b\d{1,2}:\d{2}\s*(?:AM|PM)\b/i.test(text);
+  }).catch(() => false);
+  const shouldClickConversation = Boolean(conversation)
+    && expanded !== 'true'
+    && alreadyRevealed !== 'true'
+    && (expanded === 'false' || (!hasPopup && !commentsAlreadyVisible));
+  if (shouldClickConversation) {
     const opened = await conversation.click({ force: true }).then(() => true).catch(async () => {
       return conversation.evaluate((button) => {
         button.click();
@@ -166,6 +216,7 @@ async function revealTicketAttachmentArea(page, root) {
     if (opened) await conversation.evaluate((button) => button.setAttribute('data-popup-ticket-runner-revealed', 'true')).catch(() => {});
     await page.waitForTimeout(350);
   }
+  await expandCollapsedTicketSections(page, root);
   await root.evaluate((panel) => {
     const nodes = [panel, ...panel.querySelectorAll('*')];
     for (const node of nodes) {
@@ -506,6 +557,7 @@ module.exports = {
   activeTicketRoot,
   activeTicketText,
   allAttachmentsDownloadButton,
+  expandCollapsedTicketSections,
   revealTicketAttachmentArea,
   visibleTicketAttachmentItems,
   isInlineTicketImageUrl,

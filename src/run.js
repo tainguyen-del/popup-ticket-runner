@@ -3637,6 +3637,9 @@ async function main() {
       } else if (!plan.ticket.siteId) {
         plan.status = 'needs-site-id';
         plan.nextAction = 'Review ticket.txt and add/update the Website ID extraction rule.';
+      } else if (plan.ticket.popupAction === 'unknown' || plan.ticket.popupRequested === false) {
+        plan.status = 'no-popup-request';
+        plan.nextAction = `${plan.ticket.actionSummary || 'Ticket này không yêu cầu thao tác popup trên CMS website.'} No CMS change was attempted.`;
       } else {
         if (plan.ticket.endYearRolledOver) {
           progress('schedule-normalized', `Đã suy luận năm kết thúc ${plan.ticket.expiryDate} từ khoảng ngày trong ticket`, {

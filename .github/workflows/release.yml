@@ -46,6 +46,10 @@ jobs:
           body: |
             ## Popup Ticket Runner v${{ steps.pkg.outputs.version }}
             - Commit: `${{ github.sha }}`
+            - **Xử lý ticket SM chuyển giao Website Team & lọc ảnh QA / mạng xã hội (Ticket #1608660):**
+              - Nâng cấp [`ticket-reader.js`](src/crm/ticket-reader.js) tự động bấm mở các mục `Read more` / `Xem thêm` và `Show task (N)` (`N >= 1`) khi đọc ticket, đồng thời không click nhầm menu filter dropdown `Conversations`.
+              - Nâng cấp [`semantic-ticket.js`](src/semantic-ticket.js) & [`knowledge-base.json`](data/knowledge-base.json) để nhận diện quy trình chuyển tiếp từ SM sang Website Team (`"sau đó chuyển WEBSITE Team"`) là yêu cầu popup poster lên website, đồng thời loại bỏ hoàn toàn các ảnh chụp phiếu kiểm tra QA (`PHIẾU KIỂM TRA & ĐỐI CHIẾU THÔNG TIN POSTER`) và ảnh chụp màn hình bài đăng Facebook / Google Business khi Gemini Vision chọn poster sạch.
+              - Bổ sung trạng thái `no-popup-request` trong [`run.js`](src/run.js) & [`semantic-ticket.js`](src/semantic-ticket.js) cho các ticket thuần Social Media không có yêu cầu website popup để dừng báo rõ ngay sau bước đọc ngữ nghĩa thay vì báo lỗi nhầm ở bước Vision.
             - **Cập nhật Gemini API key mặc định dùng chung & sửa cơ chế ưu tiên / báo lỗi key (Ticket #1608660):**
               - Cập nhật `DEFAULT_GEMINI_API_KEY` sang key Gemini mới trong [`gemini-key-store.js`](src/gemini-key-store.js) để mọi máy dùng chung ngay mà không cần cấu hình lại, đồng thời tự động bỏ qua key mặc định cũ đã bị vô hiệu hóa (`RETIRED_DEFAULT_GEMINI_API_KEY`) nếu còn tồn tại trong biến môi trường Windows `GEMINI_API_KEY`.
               - Đảo ưu tiên trong `GeminiKeyStore` (`storedKey` -> `environmentKey` -> `DEFAULT_GEMINI_API_KEY`) để người dùng bấm **Thay API key** trên UI luôn ghi đè được biến môi trường; cải thiện độ rõ của placeholder ô nhập key và thông báo nguồn key trong [`app.js`](public/app.js) & [`styles.css`](public/styles.css).

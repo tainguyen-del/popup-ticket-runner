@@ -7,6 +7,7 @@ const {
   hasWebsiteIdHeader,
   isInlineTicketImageUrl,
   filenameFromImageUrl,
+  expandCollapsedTicketSections,
   isElementDisplayed
 } = require('../src/crm/ticket-reader');
 
@@ -124,4 +125,50 @@ test('isElementDisplayed returns false when locator is null or throws', async ()
     evaluate: async () => { throw new Error('disconnected'); }
   };
   assert.equal(await isElementDisplayed(throwingLocator), false);
+});
+
+test('expandCollapsedTicketSections clicks Read more and non-zero Show task toggles once', async () => {
+  const clickedIds = [];
+  const makeNode = (id, tagName, text, { href = null, expanded = false, cursor = 'pointer' } = {}) => {
+    const attrs = expanded ? { 'data-popup-ticket-runner-expanded': 'true' } : {};
+    if (href) attrs.href = href;
+    return {
+      tagName,
+      innerText: text,
+      textContent: text,
+      children: [],
+      getAttribute: (name) => attrs[name] || null,
+      setAttribute: (name, value) => { attrs[name] = value; },
+      getBoundingClientRect: () => ({ width: 60, height: 20, top: 0, left: 0, right: 60, bottom: 20 }),
+      click: () => { clickedIds.push(id); },
+      _cursor: cursor
+    };
+  };
+  const nodes = [
+    makeNode('read-more', 'SPAN', 'Read more'),
+    makeNode('show-task-1', 'BUTTON', 'Show task (1)'),
+    makeNode('show-task-0', 'BUTTON', 'Show task (0)'),
+    makeNode('show-jira', 'BUTTON', 'Show Jira issues'),
+    makeNode('ext-link', 'A', 'Read more', { href: 'https://example.com' }),
+    makeNode('already-expanded', 'SPAN', 'Read more', { expanded: true })
+  ];
+  const root = {
+    evaluate: async (fn) => {
+      global.window = {
+        getComputedStyle: (el) => ({ display: 'inline-block', visibility: 'visible', opacity: '1', cursor: el._cursor || 'auto' })
+      };
+      try {
+        return fn({ querySelectorAll: () => nodes });
+      } finally {
+        delete global.window;
+      }
+    }
+  };
+  const page = { waitForTimeout: async () => {} };
+
+  const count = await expandCollapsedTicketSections(page, root);
+  assert.equal(count, 2);
+  assert.deepEqual(clickedIds, ['read-more', 'show-task-1']);
+  const secondRun = await expandCollapsedTicketSections(page, root);
+  assert.equal(secondRun, 0);
 });

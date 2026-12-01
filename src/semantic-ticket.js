@@ -451,6 +451,24 @@ function operationEvidenceIsSafe(operation, evidenceOp) {
   return false;
 }
 
+function hasWebsiteTeamPopupHandoff(ticketText) {
+  const folded = foldTicketText(stripCrmComposerChrome(ticketText || '')).replace(/\s+/g, ' ').trim();
+  if (!folded) return false;
+  const handoffMatch = /\b(?:sau\s+do\s+)?(?:chuyen|ban\s+giao|transfer|forward|gui\s+qua|pass\s+to)\s+(?:sang\s+|qua\s+|cho\s+)?(?:ben\s+)?(?:team\s+)?(?:web(?:site)?|technical)\b|\b(?:website\s*team|team\s*website)\b/i.exec(folded);
+  if (!handoffMatch) return false;
+  return !actionIsNegated(folded, handoffMatch.index);
+}
+
+function posterScreenshotExclusionRules() {
+  return [
+    '- EXCLUDE SCREENSHOTS & QA/PROOF IMAGES: NEVER select any screenshot or non-poster proof image. Strictly exclude:',
+    '  * Existing website or popup modal screenshots (website navigation bars, headers, modal close "X" buttons, carousel arrows < >, or browser backgrounds).',
+    '  * Internal QA / poster-check / review sheets (e.g. "PHIẾU KIỂM TRA & ĐỐI CHIẾU THÔNG TIN POSTER", filenames like `phieu-kiem-tra-poster`, `CẦN RÀ SOÁT`, annotated bounding boxes `#1/#2/#3`, or side-by-side audit cards).',
+    '  * Social media or Google Business screenshots (Facebook "Your post is published" / ad budget dialogs, Meta Business Suite, Instagram feeds, Google Search / Maps / Business Profile screenshots).',
+    '- WEBSITE TEAM HANDOFF AFTER SM POSTER DESIGN: If an SM poster/social ticket (e.g. "SM SP [Design poster & Post FB/GG/IG]", holiday notice, or promo) transfers to Website Team ("chuyển WEBSITE Team", "chuyển team Website", or has a Website popup task) and has no instruction forbidding a popup, Website Team is expected to publish the clean standalone promotional/holiday poster artwork as a website popup while excluding all QA sheets and FB/Google proof screenshots.'
+  ];
+}
+
 function ticketTextForSemanticPrompt(ticketText, limit = 40000) {
   const text = stripCrmComposerChrome(ticketText);
   if (text.length <= limit) return text;
@@ -513,6 +531,8 @@ function semanticPrompt(ticketText, attachmentCandidates = []) {
     '- popupOrderLabels: Ordered array of popup names from first to last ONLY when the ticket specifies custom ordering (e.g. ["Giftcard", "Weekly Appreciation"]), otherwise [].',
     '- MULTI-ROUND CONVERSATIONS & COMPLETED COMMENTS: CRM "Conversations" lists comments newest-first. If a newer follow-up comment appears ABOVE a team completion reply (e.g. "Đã update theo yêu cầu", "Done", "Đã xử lý", "-Done"), requests BELOW that completion reply are ALREADY COMPLETED. Determine operation, dates, and new poster selection ONLY from the active comment(s) above the completion reply (never combine an older completed "remove poster..." with a newer "popup poster lên website" into "replace"!).',
     '- Social media / Facebook post removal requests (e.g. "gỡ poster đăng trên facebook", "xoá bài trên FB") are NOT CMS website popup removals.',
+    '- WEBSITE TEAM HANDOFF AFTER SM POSTER DESIGN: If an SM poster/social-post ticket (e.g. "SM SP [Design poster & Post FB/GG/IG]", holiday notice, or promotion poster) includes a handoff asking to pass/transfer to Website Team (e.g. "sau đó chuyển WEBSITE Team", "chuyển team Website", "chuyển web team", "transfer to Website Team") OR contains a Website team popup task without forbidding a popup or requesting another unrelated website change, Website Team must publish that clean poster as a website popup: set operation="create", popupRequested=true, requiresAttachment=true, and copy the handoff phrase into evidence.operation.',
+    '- PURE SOCIAL MEDIA ONLY (NO WEBSITE/POPUP REQUEST): Only when the ticket is strictly for social media design/posting AND has NO website popup request AND NO handoff/task for Website Team, set operation="unknown", popupRequested=false, requiresAttachment=false.',
     '- actionSummary: A concise, authoritative sentence in Vietnamese explaining what the automation tool must execute (e.g. "Gỡ poster thông báo nghỉ lễ đang có trên CMS và Build website", "Tạo popup mới từ poster đính kèm và cài đặt ngày kết thúc 2026-11-25", "Thay thế poster cũ bằng poster mới", "Cập nhật thời gian hiển thị popup thành 10 giây").',
     '- removalTopic: If operation is remove or replace, specify the topic, event, or description of the popup to remove (e.g. "thông báo nghỉ lễ", "holiday closure", "thanksgiving announcement", "poster cũ"), otherwise null.',
     '- requiresAttachment: boolean indicating whether this operation requires uploading a new image attachment from CRM.',
@@ -551,7 +571,7 @@ function visionPrompt(ticketText, visionCandidates = []) {
     'The numbered images are local files downloaded from the current CRM ticket and appear in the same order as the attachment labels.',
     'Choose popupAttachmentIndex only when one image is clearly the new poster requested by the ticket/comment. Use null if ambiguous.',
     'CRITICAL RULES FOR POSTER SELECTION AND SCREENSHOT EXCLUSION:',
-    '- EXCLUDE SCREENSHOTS: NEVER select an image that is a screenshot of an existing website or popup modal. Screenshots often show website navigation bars, headers, modal close buttons ("X" in the corner), carousel navigation arrows (< >), or page backgrounds. These are reference screenshots showing WHAT TO REMOVE from the website, NOT new artwork to publish.',
+    ...posterScreenshotExclusionRules(),
     '- VIETNAMESE SUPPORT INSTRUCTIONS:',
     '  * "gỡ poster này xuống", "gỡ hình này", "xóa poster": The inline image directly below or beside this instruction is an old popup reference to REMOVE from CMS. Do NOT select it as the new poster.',
     '  * "thay bằng hình mới đính kèm", "hình mới đính kèm", "ảnh đính kèm", "file đính kèm": Points to the file upload attachment (marked [Category: File upload attachment / "hình mới đính kèm"]), which is the clean graphic design artwork to publish.',
@@ -589,7 +609,7 @@ function multiVisionPrompt(ticketText, visionCandidates = []) {
     'The numbered images are local files downloaded from the current CRM ticket and appear in the same order as the attachment labels.',
     'Return popupAttachmentIndices containing every and only the images that the ticket asks to publish as separate new popup posters.',
     'CRITICAL RULES FOR POSTER SELECTION AND SCREENSHOT EXCLUSION:',
-    '- EXCLUDE SCREENSHOTS: NEVER select an image that is a screenshot of an existing website or popup modal. Screenshots often show website navigation bars, headers, modal close buttons ("X" in the corner), carousel navigation arrows (< >), or page backgrounds. These are reference screenshots showing WHAT TO REMOVE from the website, NOT new artwork to publish.',
+    ...posterScreenshotExclusionRules(),
     '- VIETNAMESE SUPPORT INSTRUCTIONS:',
     '  * "gỡ poster này xuống", "gỡ hình này", "xóa poster": The inline image directly below or beside this instruction is an old popup reference to REMOVE from CMS. Do NOT select it as the new poster.',
     '  * "thay bằng hình mới đính kèm", "hình mới đính kèm", "ảnh đính kèm", "file đính kèm": Points to the file upload attachment (marked [Category: File upload attachment / "hình mới đính kèm"]), which is the clean graphic design artwork to publish.',
@@ -1265,11 +1285,24 @@ function mergeSemanticTicket(baseTicket, semantic, ticketText, model = DEFAULT_G
     if (baseTicket.popupAction !== 'create' && !audit.appliedFields.includes('popupAction')) {
       audit.appliedFields.push('popupAction');
     }
+  } else if (requestedOp === 'unknown' && semantic.popupRequested === false && semantic.requiresAttachment === false) {
+    const foldedCleanText = foldTicketText(stripCrmComposerChrome(ticketText));
+    if (!/\bpop[\s-]*up\b/i.test(foldedCleanText) && !hasWebsiteTeamPopupHandoff(ticketText)) {
+      if (ticket.popupRequested !== false) {
+        ticket.popupRequested = false;
+        if (!audit.appliedFields.includes('popupRequested')) audit.appliedFields.push('popupRequested');
+      }
+      if (ticket.popupAction !== 'unknown') {
+        ticket.popupAction = 'unknown';
+        if (!audit.appliedFields.includes('popupAction')) audit.appliedFields.push('popupAction');
+      }
+      ticket.requiresAttachment = false;
+    }
   }
 
-  if (!ticket.popupRequested && semantic.popupRequested && hasExactOpEvidence) {
+  if (!ticket.popupRequested && semantic.popupRequested && (hasExactOpEvidence || ticket.popupAction === 'create')) {
     ticket.popupRequested = true;
-    audit.appliedFields.push('popupRequested');
+    if (!audit.appliedFields.includes('popupRequested')) audit.appliedFields.push('popupRequested');
   }
   const semanticPopupPosition = semantic.popupPosition === 'first' || semantic.popupPosition === 'last'
     ? semantic.popupPosition

@@ -133,5 +133,17 @@
       "expiry": null,
       "popupPosition": null
     }
+  },
+  {
+    "id": "case-sm-poster-handoff-website-team",
+    "title": "Ticket SM thiết kế poster + đăng Social rồi chuyển Website Team",
+    "ticketSample": "ID#15546 - SM SP [Design poster & Post FB/GG/IG] THANKSGIVING HOLIDAY NOTICE\nI. Team SM thiết kế Poster - Content\nPoster: THANKSGIVING HOLIDAY NOTICE\nII. Team SM thực hiện Post Sm3\n[Comment] Khách đã đồng ý. Nhờ team POST NOW FB/IG/Google + tick Get Messages Button giúp khách, sau đó chuyển WEBSITE Team. Cảm ơn team",
+    "explanation": "Khi ticket thiết kế poster khuyến mãi/thông báo nghỉ lễ rồi đăng Facebook/IG/Google có câu chuyển qua Website Team ('sau đó chuyển WEBSITE Team', 'chuyển team Website') hoặc task Website mà không yêu cầu việc khác hay cấm tạo popup, team Website phải dùng chính poster thiết kế sạch (loại bỏ ảnh phiếu kiểm tra poster QA và ảnh chụp màn hình Facebook/Google) để tạo popup mới lên website (operation='create', popupRequested=true, requiresAttachment=true).",
+    "expected": {
+      "siteId": "15546",
+      "operation": "create",
+      "expiry": "2026-11-26",
+      "popupPosition": null
+    }
   }
 ]

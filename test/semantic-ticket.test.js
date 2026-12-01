@@ -1517,3 +1517,67 @@ test('resolveTicketSemantics ignores retired built-in key in process.env when re
   assert.equal(result.ticket.expiryDate, '2026-12-31');
 });
 
+test('mergeSemanticTicket supports SM poster handoff to WEBSITE Team and rejects pure social-only unknown tickets', () => {
+  const handoffTicket = [
+    'ID#15546 - SM SP [Design poster & Post FB/GG/IG] THANKSGIVING HOLIDAY NOTICE',
+    'I. Team SM thiết kế Poster - Content',
+    'Khách đã đồng ý. Nhờ team POST NOW FB/IG/Google + tick Get Messages Button giúp khách, sau đó chuyển WEBSITE Team. Cảm ơn team'
+  ].join('\n');
+
+  const handoffResult = mergeSemanticTicket(
+    { ...baseTicket, siteId: '15546', popupRequested: false, popupAction: 'create' },
+    {
+      siteId: '15546',
+      popupRequested: true,
+      operation: 'create',
+      requiresAttachment: true,
+      startDate: null,
+      endDate: '2026-11-26',
+      confidence: 0.95,
+      evidence: {
+        siteId: 'ID#15546',
+        operation: 'sau đó chuyển WEBSITE Team',
+        startDate: null,
+        endDate: null
+      },
+      warnings: []
+    },
+    handoffTicket
+  );
+  assert.equal(handoffResult.ticket.popupRequested, true);
+  assert.equal(handoffResult.ticket.popupAction, 'create');
+
+  const socialOnlyTicket = [
+    'ID#15546 - SM SP [Design poster & Post FB/GG/IG]',
+    'Nhờ team thiết kế poster và đăng bài lên Facebook, Instagram, Google giúp khách.'
+  ].join('\n');
+  const socialOnlyResult = mergeSemanticTicket(
+    { ...baseTicket, siteId: '15546', popupRequested: true, popupAction: 'create' },
+    {
+      siteId: '15546',
+      popupRequested: false,
+      operation: 'unknown',
+      requiresAttachment: false,
+      actionSummary: 'Ticket chỉ yêu cầu thiết kế và đăng bài Facebook/IG/Google.',
+      startDate: null,
+      endDate: null,
+      confidence: 0.98,
+      evidence: {
+        siteId: 'ID#15546',
+        operation: null,
+        startDate: null,
+        endDate: null
+      },
+      warnings: ['No website popup requested.']
+    },
+    socialOnlyTicket
+  );
+  assert.equal(socialOnlyResult.ticket.popupRequested, false);
+  assert.equal(socialOnlyResult.ticket.popupAction, 'unknown');
+  assert.equal(socialOnlyResult.ticket.requiresAttachment, false);
+
+  assert.match(semanticPrompt(handoffTicket, []), /WEBSITE TEAM HANDOFF AFTER SM POSTER DESIGN/);
+  assert.match(multiVisionPrompt(handoffTicket, []), /PHIẾU KIỂM TRA & ĐỐI CHIẾU THÔNG TIN POSTER/);
+  assert.match(visionPrompt(handoffTicket, []), /PHIẾU KIỂM TRA & ĐỐI CHIẾU THÔNG TIN POSTER/);
+});
+
